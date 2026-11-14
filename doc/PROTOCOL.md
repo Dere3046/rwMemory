@@ -85,6 +85,34 @@ returns the entry count. struct rwmem_map:
 struct rwmem_cmdline: unsigned long arg_start, arg_end.
 addresses only; read the range with cmd 0x1002.
 
+### find_pid 0x1103
+
+    regs[2] = rwmem_find_pid_arg buffer
+
+struct rwmem_find_pid_arg: char name[64]; int start; int pid.
+walks the task list from init_task, reads each cmdline, takes the
+first space and the basename after the last slash, and compares it
+with name; a failed cmdline read falls back to task->comm, which is
+limited to 15 characters. returns the first pid greater than start,
+so a caller can walk the matches by passing the previous pid back.
+-EINVAL (null or empty name), -EFAULT, -ENODATA (no init_task),
+-EOPNOTSUPP (no task layout), -ENOENT when nothing matches.
+
+### page_info 0x1104
+
+    regs[2] = rwmem_page_arg buffer
+
+struct rwmem_page_arg: int handle; unsigned long vaddr;
+struct rwmem_page info with unsigned long pa, pfn, page, flags,
+compound_head; int refcount, mapcount; unsigned int page_type.
+walks vaddr to its pfn, finds struct page through the arm64 vmemmap
+macro and copies the fields at their BTF offsets, or at the build
+headers' offsets when the image has no BTF. mapcount is the
+raw page->_mapcount: the kernel page_mapcount() is this plus one for
+a normal page, and the same word is page_type when the page is
+neither slab nor mappable. compound_head is raw, the low bit marks a
+tail page. -EINVAL, -EFAULT (no mapping), -EBADF, -ESRCH.
+
 ### read_force 0x1200 / write_force 0x1201
 
 same layout as read/write. force flips the PTE: write force
@@ -98,6 +126,24 @@ bypasses read-only pages, read force flips the user permission
 
 struct rwmem_iovec: unsigned long vaddr, size, buf. non-force.
 returns total bytes, partial total on error, else the error code.
+
+### iomap_read 0x1800 / iomap_write 0x1801
+
+    regs[2] = rwmem_iomap_arg buffer
+
+struct rwmem_iomap_arg: int handle; unsigned long vaddr; unsigned
+long pa; unsigned long buf; size_t size; int type. pa names the
+physical address when set, otherwise handle and vaddr are walked and
+the resolved pa is written back. size is at most 1 MB. type:
+
+    0 normal           1 normal tagged      2 normal nc
+    3 normal wt        4 device nGnRnE      5 device nGnRE
+    6 device GRE       7 normal iNC oWB
+
+the page is mapped with ioremap_page_range under the matching pgprot,
+read copies into buf and write copies from buf. a type the kernel does
+not spell returns -EOPNOTSUPP. -EINVAL, -EFAULT, -EBADF, -ESRCH,
+-ENOMEM, -ENODATA (a missing mapping helper).
 
 ## Error codes
 

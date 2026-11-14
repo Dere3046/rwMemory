@@ -189,3 +189,50 @@ mmap(MAP_SHARED) for zero-copy native access, or hand to other
 processes/devices. -EINVAL (bad arg), -EBADF (bad handle), -ESRCH
 (no task/mm), -ENOMEM, -EFAULT (no mapped pages). requires
 MODULE_IMPORT_NS(DMA_BUF).
+
+**int rwmem_find_pid(const struct rwmem_find_pid_arg __user *arg)**
+
+resolve a process name to a pid. arg: name[64], start, pid. the
+task list walk is under rcu; every candidate then takes its own
+pid and task references, reads the cmdline outside rcu (get_cmdline
+can sleep), takes the basename of argv[0] and compares it with the
+name; a failed cmdline read falls back to task->comm (15 chars).
+start makes the call an iterator: only pids above it are considered.
+-EINVAL (null or empty name), -EFAULT, -ENODATA (no init_task),
+-EOPNOTSUPP (no task layout), -ENOENT when nothing matches.
+
+**int rwmem_page_info(const struct rwmem_page_arg __user *arg)**
+
+read the struct page of a mapped va. arg: handle, vaddr, and an
+output struct with pa, pfn, page, flags, compound_head, refcount,
+mapcount and page_type. the walk reuses rwmem_phy_addr; arm64
+spells vmemmap as a macro over VMEMMAP_START and memstart_addr, so
+no symbol is resolved. BTF gives the page stride and the field
+offsets; when the image ships no BTF (5.10 GKI does not) the build
+headers' struct page layout is used instead, so the module still
+answers on a kernel without BTF. mapcount is the raw page->_mapcount,
+which is one less than the kernel page_mapcount() for a normal page;
+the same word carries page_type when the page is neither slab nor
+mappable. compound_head is raw and its low bit marks a tail page.
+-EINVAL, -EFAULT (no mapping), -EBADF (bad handle), -ESRCH
+(no task/mm).
+
+**int rwmem_ioremap_read(const struct rwmem_iomap_arg __user *arg)**
+**int rwmem_ioremap_write(const struct rwmem_iomap_arg __user *arg)**
+
+physical read/write through an ioremap with a chosen memory type.
+arg: handle and vaddr or a ready pa, buf, size, type; a resolved pa
+is written back. size is capped at RWMEM_IOMAP_MAX (1 MB). the page
+is mapped with get_vm_area and ioremap_page_range (both resolved),
+a device type is copied a byte at a time with readb/writeb, a normal
+type uses memcpy, then iounmap; the mapping and unmap helpers are
+resolved as well because a trimmed GKI image can drop one of the
+exports. types: normal, normal tagged, normal nc,
+normal wt, device nGnRnE, device nGnRE, device GRE, normal iNC oWB;
+a type the kernel does not spell returns -EOPNOTSUPP. normal and
+normal nc address the same physical memory through a different
+cache attribute, so a caller that compares the two must account for
+the cache, and a cacheable alias of memory that is already in the
+linear map is only safe when both mappings agree. -EINVAL (bad arg
+or size), -EFAULT, -EBADF, -ESRCH, -ENOMEM, -ENODATA (missing
+mapping helper).

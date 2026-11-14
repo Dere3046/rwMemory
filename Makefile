@@ -8,7 +8,8 @@ DEPS := KernCall Type_info
 include $(MDIR)/mk/deps.mk
 
 rwmem-y := src/rwmem_main.o src/rwmem_sc.o lib/rwmem.o lib/rwmem_req.o \
-	lib/touch.o lib/dmabuf.o $(DEPS_OBJS_ALL)
+	lib/rwmem_proc.o lib/ioremap.o lib/touch.o lib/dmabuf.o \
+	$(DEPS_OBJS_ALL)
 
 ccflags-y += -std=gnu11
 ccflags-y += -Wno-declaration-after-statement

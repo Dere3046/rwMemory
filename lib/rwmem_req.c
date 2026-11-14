@@ -37,6 +37,10 @@ long rwmem_dispatch(unsigned int cmd, unsigned long a0, unsigned long a1,
 	case RWMEM_CMD_GET_CMDLINE:
 		return rwmem_get_cmdline((int)a0,
 					 (struct rwmem_cmdline __user *)a1);
+	case RWMEM_CMD_FIND_PID:
+		return rwmem_find_pid((struct rwmem_find_pid_arg __user *)a0);
+	case RWMEM_CMD_PAGE_INFO:
+		return rwmem_page_info((struct rwmem_page_arg __user *)a0);
 	case RWMEM_CMD_VECTOR:
 		return rwmem_vector((int)a0, (struct rwmem_iovec __user *)a1,
 				    (size_t)a2, (int)a3);
@@ -48,6 +52,10 @@ long rwmem_dispatch(unsigned int cmd, unsigned long a0, unsigned long a1,
 		return rwmem_touch((struct rwmem_touch_arg __user *)a0);
 	case RWMEM_CMD_DMABUF:
 		return rwmem_dmabuf_export((struct rwmem_dmabuf_arg __user *)a0);
+	case RWMEM_CMD_IOMAP_READ:
+		return rwmem_ioremap_read((struct rwmem_iomap_arg __user *)a0);
+	case RWMEM_CMD_IOMAP_WRITE:
+		return rwmem_ioremap_write((struct rwmem_iomap_arg __user *)a0);
 	default:
 		return -ENOSYS;
 	}

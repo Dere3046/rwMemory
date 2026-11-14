@@ -20,6 +20,8 @@
 #define RWMEM_CMD_PID_LIST    0x1100
 #define RWMEM_CMD_QUERY_MAPS  0x1101
 #define RWMEM_CMD_GET_CMDLINE 0x1102
+#define RWMEM_CMD_FIND_PID    0x1103
+#define RWMEM_CMD_PAGE_INFO   0x1104
 
 #define RWMEM_CMD_READ_FORCE  0x1200
 #define RWMEM_CMD_WRITE_FORCE 0x1201
@@ -29,6 +31,10 @@
 #define RWMEM_CMD_GET_BASE    0x1500
 #define RWMEM_CMD_TOUCH       0x1600
 #define RWMEM_CMD_DMABUF      0x1700
+#define RWMEM_CMD_IOMAP_READ  0x1800
+#define RWMEM_CMD_IOMAP_WRITE 0x1801
+
+#define RWMEM_IOMAP_MAX (1UL << 20)
 
 #define RWMEM_TOUCH_DOWN 0
 #define RWMEM_TOUCH_MOVE 1
@@ -83,6 +89,50 @@ struct rwmem_iovec {
 struct rwmem_cmdline {
 	unsigned long arg_start;
 	unsigned long arg_end;
+};
+
+struct rwmem_find_pid_arg {
+	char name[64];
+	int start;
+	int pid;
+};
+
+struct rwmem_page {
+	unsigned long pa;
+	unsigned long pfn;
+	unsigned long page;
+	unsigned long flags;
+	unsigned long compound_head;
+	int refcount;
+	int mapcount;
+	unsigned int page_type;
+};
+
+struct rwmem_page_arg {
+	int handle;
+	unsigned long vaddr;
+	struct rwmem_page info;
+};
+
+/* the pa field is read when set, otherwise handle and vaddr name it */
+struct rwmem_iomap_arg {
+	int handle;
+	unsigned long vaddr;
+	unsigned long pa;
+	unsigned long buf;
+	size_t size;
+	int type;
+};
+
+enum rwmem_mem_type {
+	RWMEM_MEM_NORMAL = 0,
+	RWMEM_MEM_NORMAL_TAGGED,
+	RWMEM_MEM_NORMAL_NC,
+	RWMEM_MEM_NORMAL_WT,
+	RWMEM_MEM_DEVICE_NGNRNE,
+	RWMEM_MEM_DEVICE_NGNRE,
+	RWMEM_MEM_DEVICE_GRE,
+	RWMEM_MEM_NORMAL_INC_OWB,
 };
 
 #endif
