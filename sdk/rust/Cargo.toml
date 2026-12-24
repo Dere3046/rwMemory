@@ -1,0 +1,12 @@
+[package]
+name = "rwmem-sdk"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-only"
+
+[lints.clippy]
+unwrap_used = "warn"
+cast_possible_truncation = "warn"
+needless_pass_by_value = "warn"
+fn_params_excessive_bools = "warn"
+undocumented_unsafe_blocks = "warn"

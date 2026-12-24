@@ -47,7 +47,7 @@ int rwmem_ioremap_read(const struct rwmem_iomap_arg __user *arg);
 int rwmem_ioremap_write(const struct rwmem_iomap_arg __user *arg);
 int rwmem_remap(const struct rwmem_remap_arg __user *arg);
 int rwmem_get_base(const struct rwmem_base_arg __user *arg);
-int rwmem_touch(const struct rwmem_touch_arg __user *arg);
+int rwmem_touch(struct rwmem_touch_arg __user *arg);
 int rwmem_dmabuf_export(const struct rwmem_dmabuf_arg __user *arg);
 
 #endif

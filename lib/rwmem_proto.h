@@ -36,9 +36,24 @@
 
 #define RWMEM_IOMAP_MAX (1UL << 20)
 
-#define RWMEM_TOUCH_DOWN 0
-#define RWMEM_TOUCH_MOVE 1
-#define RWMEM_TOUCH_UP   2
+#define RWMEM_TOUCH_DOWN  0
+#define RWMEM_TOUCH_MOVE  1
+#define RWMEM_TOUCH_UP    2
+#define RWMEM_TOUCH_INFO  3
+#define RWMEM_TOUCH_BLOCK 4
+
+#define RWMEM_SOCK_IOC_CALL 0xC0705201U
+
+struct rwmem_sock_req {
+	char key[RWMEM_KEY_MAX];
+	unsigned int cmd;
+	unsigned int pad;
+	unsigned long a0;
+	unsigned long a1;
+	unsigned long a2;
+	unsigned long a3;
+	long ret;
+};
 
 struct rwmem_remap_arg {
 	int handle;

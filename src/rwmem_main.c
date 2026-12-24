@@ -12,7 +12,12 @@
 #include "type_info.h"
 #include "rwmem_proto.h"
 #include "rwmem.h"
+#ifdef CONFIG_RWMEM_TRANSPORT_SYSCALL
 #include "rwmem_sc.h"
+#endif
+#ifdef CONFIG_RWMEM_TRANSPORT_SOCK
+#include "rwmem_sock.h"
+#endif
 
 static char sc_key[RWMEM_KEY_MAX] = "rwmem";
 module_param_string(key, sc_key, sizeof(sc_key), 0400);
@@ -49,9 +54,17 @@ static int __init rwmem_init(void)
 	if (ret)
 		return ret;
 
+#ifdef CONFIG_RWMEM_TRANSPORT_SYSCALL
 	ret = rwmem_sc_init(sc_key);
-	if (ret)
+	if (ret) {
 		return ret;
+	}
+#elif defined(CONFIG_RWMEM_TRANSPORT_SOCK)
+	ret = rwmem_sock_init(sc_key);
+	if (ret) {
+		return ret;
+	}
+#endif
 
 	pr_info("[rwmem] loaded\n");
 	return 0;
@@ -59,7 +72,11 @@ static int __init rwmem_init(void)
 
 static void __exit rwmem_exit(void)
 {
+#ifdef CONFIG_RWMEM_TRANSPORT_SYSCALL
 	rwmem_sc_exit();
+#elif defined(CONFIG_RWMEM_TRANSPORT_SOCK)
+	rwmem_sock_exit();
+#endif
 	rwmem_core_exit();
 	ti_exit();
 	pr_info("[rwmem] unloaded\n");

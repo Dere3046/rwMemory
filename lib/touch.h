@@ -6,7 +6,7 @@
 #ifndef RWMEM_TOUCH_H
 #define RWMEM_TOUCH_H
 
-int rwmem_touch(const struct rwmem_touch_arg __user *arg);
+int rwmem_touch(struct rwmem_touch_arg __user *arg);
 int rwmem_touch_init(void);
 void rwmem_touch_exit(void);
 
