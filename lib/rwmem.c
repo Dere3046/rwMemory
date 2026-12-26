@@ -23,8 +23,10 @@
 #include "type_info.h"
 #include "anchor.h"
 #include "btf.h"
+#include "hide.h"
 #include "rwmem.h"
 #include "rwmem_int.h"
+#include "stealth.h"
 #include "touch.h"
 
 #define RWMEM_STRUCT BIT(BTF_KIND_STRUCT)
@@ -1144,11 +1146,16 @@ int rwmem_core_init(const struct rwmem_resolver *res)
 		return -EINVAL;
 	g_res = res;
 	rwmem_touch_init();
+	rwmem_stealth_init();
+	rwmem_hide_init();
 	return 0;
 }
 
 void rwmem_core_exit(void)
 {
+	rwmem_hide_exit();
+	rwmem_stealth_exit();
+	rwmem_ghost_exit();
 	rwmem_touch_exit();
 	g_res = NULL;
 }

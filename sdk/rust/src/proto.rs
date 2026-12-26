@@ -21,6 +21,7 @@ pub const RWMEM_CMD_QUERY_MAPS: u32 = 0x1101;
 pub const RWMEM_CMD_GET_CMDLINE: u32 = 0x1102;
 pub const RWMEM_CMD_FIND_PID: u32 = 0x1103;
 pub const RWMEM_CMD_PAGE_INFO: u32 = 0x1104;
+pub const RWMEM_CMD_PROC_INFO: u32 = 0x1105;
 
 pub const RWMEM_CMD_READ_FORCE: u32 = 0x1200;
 pub const RWMEM_CMD_WRITE_FORCE: u32 = 0x1201;
@@ -33,8 +34,30 @@ pub const RWMEM_CMD_DMABUF: u32 = 0x1700;
 pub const RWMEM_CMD_IOMAP_READ: u32 = 0x1800;
 pub const RWMEM_CMD_IOMAP_WRITE: u32 = 0x1801;
 
+pub const RWMEM_CMD_GHOST_ALLOC: u32 = 0x1900;
+pub const RWMEM_CMD_GHOST_WRITE: u32 = 0x1901;
+pub const RWMEM_CMD_GHOST_FREE: u32 = 0x1902;
+
+pub const RWMEM_CMD_UXN_ARM: u32 = 0x1A00;
+pub const RWMEM_CMD_UXN_DISARM: u32 = 0x1A01;
+pub const RWMEM_CMD_HWBP_ARM: u32 = 0x1A02;
+pub const RWMEM_CMD_HWBP_DISARM: u32 = 0x1A03;
+pub const RWMEM_CMD_STEALTH_STAT: u32 = 0x1A04;
+pub const RWMEM_CMD_STEALTH_POLL: u32 = 0x1A05;
+
+pub const RWMEM_CMD_HIDE_DIR: u32 = 0x1B00;
+pub const RWMEM_CMD_HIDE_PROC: u32 = 0x1B01;
+
 pub const RWMEM_MAX_TRANSFER: usize = 16 << 20;
 pub const RWMEM_IOMAP_MAX: usize = 1 << 20;
+pub const RWMEM_GHOST_MAX: usize = 16 << 12;
+pub const RWMEM_PAGE_INSNS: usize = 1024;
+pub const RWMEM_HWBP_F_SPOOF_PTRACE: u32 = 1 << 0;
+pub const RWMEM_HWBP_F_TRAMP: u32 = 1 << 1;
+pub const RWMEM_STEALTH_EV_UXN: u32 = 1;
+pub const RWMEM_STEALTH_EV_HWBP_ENTRY: u32 = 2;
+pub const RWMEM_STEALTH_EV_HWBP_RET: u32 = 3;
+pub const RWMEM_STEALTH_EV_PTRACE: u32 = 4;
 pub const RWMEM_MAP_PATH_MAX: usize = 256;
 pub const RWMEM_MAPS_MAX: usize = 256;
 pub const RWMEM_MAX_HANDLES: usize = 64;
@@ -264,3 +287,135 @@ pub struct RwmemIomapArg {
     pub size: usize,
     pub mem_type: i32,
 }
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RwmemGhostArg {
+    pub handle: i32,
+    pub id: i32,
+    pub va: u64,
+    pub buf: u64,
+    pub size: usize,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RwmemUxnArg {
+    pub handle: i32,
+    pub id: i32,
+    pub orig_page: u64,
+    pub recomp_page: u64,
+    pub offset_map_ptr: u64,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RwmemHwbpArg {
+    pub handle: i32,
+    pub id: i32,
+    pub target_addr: u64,
+    pub tramp_addr: u64,
+    pub resume_addr: u64,
+    pub ret_delta: i32,
+    pub flags: u32,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RwmemStealthStat {
+    pub uxn_hits: u64,
+    pub hwbp_entry_hits: u64,
+    pub hwbp_ret_hits: u64,
+    pub ptrace_spoof_hits: u64,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RwmemStealthEvent {
+    pub ts_ns: u64,
+    pub pc: u64,
+    pub lr: u64,
+    pub x0: u64,
+    pub ev_type: u32,
+    pub pid: u32,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RwmemStealthPollArg {
+    pub buf: u64,
+    pub max: u32,
+    pub count: u32,
+    pub dropped: u32,
+    pub pad: u32,
+}
+
+const _: () = assert!(std::mem::size_of::<RwmemGhostArg>() == 32);
+const _: () = assert!(std::mem::size_of::<RwmemUxnArg>() == 32);
+const _: () = assert!(std::mem::size_of::<RwmemHwbpArg>() == 40);
+const _: () = assert!(std::mem::size_of::<RwmemStealthStat>() == 32);
+const _: () = assert!(std::mem::size_of::<RwmemStealthEvent>() == 40);
+const _: () = assert!(std::mem::size_of::<RwmemStealthPollArg>() == 24);
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RwmemProcInfo {
+    pub pid: i32,
+    pub tgid: i32,
+    pub ppid: i32,
+    pub uid: u32,
+    pub euid: u32,
+    pub prio: i32,
+    pub alive: i32,
+    pub has_mm: i32,
+    pub comm: [u8; 16],
+}
+
+impl RwmemProcInfo {
+    pub fn comm_str(&self) -> String {
+        let end = self
+            .comm
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(self.comm.len());
+        String::from_utf8_lossy(&self.comm[..end]).into_owned()
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RwmemProcInfoArg {
+    pub handle: i32,
+    pub pad: i32,
+    pub info: RwmemProcInfo,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct RwmemHideDirArg {
+    pub name: [u8; 64],
+    pub hide: i32,
+    pub pad: i32,
+}
+
+impl Default for RwmemHideDirArg {
+    fn default() -> Self {
+        Self {
+            name: [0u8; 64],
+            hide: 0,
+            pad: 0,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RwmemHideProcArg {
+    pub pid: i32,
+    pub hide: i32,
+}
+
+const _: () = assert!(std::mem::size_of::<RwmemProcInfo>() == 48);
+const _: () = assert!(std::mem::size_of::<RwmemProcInfoArg>() == 56);
+const _: () = assert!(std::mem::size_of::<RwmemHideDirArg>() == 72);
+const _: () = assert!(std::mem::size_of::<RwmemHideProcArg>() == 8);

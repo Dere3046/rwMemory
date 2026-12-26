@@ -9,9 +9,11 @@ use std::time::Duration;
 use crate::error::RwMemError;
 use crate::process::Process;
 use crate::proto::{
-    MemType, RwmemFindPidArg, RwmemIomapArg, RwmemTouchArg, SwipeSpec, TouchCmd, TouchInfo,
-    RWMEM_CMD_FIND_PID, RWMEM_CMD_IOMAP_READ, RWMEM_CMD_IOMAP_WRITE, RWMEM_CMD_OPEN,
-    RWMEM_CMD_PID_LIST, RWMEM_CMD_TOUCH, RWMEM_IOMAP_MAX,
+    MemType, RwmemFindPidArg, RwmemHideDirArg, RwmemHideProcArg, RwmemIomapArg,
+    RwmemStealthEvent, RwmemStealthPollArg, RwmemStealthStat, RwmemTouchArg, SwipeSpec, TouchCmd,
+    TouchInfo, RWMEM_CMD_FIND_PID, RWMEM_CMD_HIDE_DIR, RWMEM_CMD_HIDE_PROC, RWMEM_CMD_IOMAP_READ,
+    RWMEM_CMD_IOMAP_WRITE, RWMEM_CMD_OPEN, RWMEM_CMD_PID_LIST, RWMEM_CMD_STEALTH_POLL,
+    RWMEM_CMD_STEALTH_STAT, RWMEM_CMD_TOUCH, RWMEM_IOMAP_MAX,
 };
 use crate::transport::{HandshakeConfig, SockConfig, SockTransport, SyscallTransport, Transport};
 
@@ -50,6 +52,31 @@ impl Client<SockTransport> {
 pub struct TouchBlockGuard<'a, T: Transport> {
     client: &'a Client<T>,
     active: bool,
+}
+
+pub struct HideProcGuard<'a, T: Transport> {
+    client: &'a Client<T>,
+    pid: i32,
+    active: bool,
+}
+
+impl<T: Transport> HideProcGuard<'_, T> {
+    pub fn release(mut self) -> Result<(), RwMemError> {
+        if !self.active {
+            return Ok(());
+        }
+        self.active = false;
+        self.client.hide_proc(self.pid, false)
+    }
+}
+
+impl<T: Transport> Drop for HideProcGuard<'_, T> {
+    fn drop(&mut self) {
+        if self.active {
+            let _ = self.client.hide_proc(self.pid, false);
+            self.active = false;
+        }
+    }
 }
 
 impl<'a, T: Transport> TouchBlockGuard<'a, T> {
@@ -230,6 +257,87 @@ impl<T: Transport> Client<T> {
             0,
         )?;
         Ok(())
+    }
+
+    pub fn stealth_stat(&self) -> Result<RwmemStealthStat, RwMemError> {
+        let mut st = RwmemStealthStat::default();
+        self.transport.call(
+            RWMEM_CMD_STEALTH_STAT,
+            (&mut st as *mut RwmemStealthStat) as usize,
+            0,
+            0,
+            0,
+        )?;
+        Ok(st)
+    }
+
+    pub fn stealth_poll(&self, max: u32) -> Result<(Vec<RwmemStealthEvent>, u32), RwMemError> {
+        if max == 0 {
+            return Err(RwMemError::InvalidArg("poll max must be positive"));
+        }
+        let mut events = vec![RwmemStealthEvent::default(); max as usize];
+        let mut arg = RwmemStealthPollArg {
+            buf: events.as_mut_ptr() as u64,
+            max,
+            count: 0,
+            dropped: 0,
+            pad: 0,
+        };
+        self.transport.call(
+            RWMEM_CMD_STEALTH_POLL,
+            (&mut arg as *mut RwmemStealthPollArg) as usize,
+            0,
+            0,
+            0,
+        )?;
+        events.truncate(arg.count as usize);
+        Ok((events, arg.dropped))
+    }
+
+    pub fn hide_dir(&self, name: &str, hide: bool) -> Result<(), RwMemError> {
+        if name.is_empty() || name.len() >= 64 {
+            return Err(RwMemError::InvalidArg("hide dir name length must be 1..63"));
+        }
+        let mut arg = RwmemHideDirArg {
+            hide: i32::from(hide),
+            ..RwmemHideDirArg::default()
+        };
+        arg.name[..name.len()].copy_from_slice(name.as_bytes());
+        self.transport.call(
+            RWMEM_CMD_HIDE_DIR,
+            (&mut arg as *mut RwmemHideDirArg) as usize,
+            0,
+            0,
+            0,
+        )?;
+        Ok(())
+    }
+
+    pub fn hide_proc(&self, pid: i32, hide: bool) -> Result<(), RwMemError> {
+        if pid <= 0 {
+            return Err(RwMemError::InvalidArg("pid must be positive"));
+        }
+        let mut arg = RwmemHideProcArg {
+            pid,
+            hide: i32::from(hide),
+        };
+        self.transport.call(
+            RWMEM_CMD_HIDE_PROC,
+            (&mut arg as *mut RwmemHideProcArg) as usize,
+            0,
+            0,
+            0,
+        )?;
+        Ok(())
+    }
+
+    pub fn hide_proc_guard(&self, pid: i32) -> Result<HideProcGuard<'_, T>, RwMemError> {
+        self.hide_proc(pid, true)?;
+        Ok(HideProcGuard {
+            client: self,
+            pid,
+            active: true,
+        })
     }
 
     pub fn iomap_write_pa(

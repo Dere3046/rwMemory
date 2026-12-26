@@ -4,6 +4,7 @@
  */
 
 #include <linux/bits.h>
+#include <linux/cred.h>
 #include <linux/mm.h>
 #include <linux/pid.h>
 #include <linux/rcupdate.h>
@@ -342,4 +343,62 @@ out_mm:
 out_pid:
 	put_pid(pid);
 	return ret;
+}
+
+int rwmem_proc_info(struct rwmem_proc_info_arg __user *arg)
+{
+	struct rwmem_proc_info_arg karg;
+	struct rwmem_proc_info info;
+	struct pid *pid;
+	struct task_struct *task;
+	struct task_struct *parent;
+	struct mm_struct *mm;
+	const struct cred *cred;
+
+	if (!arg) {
+		return -EINVAL;
+	}
+	if (copy_from_user(&karg, arg, sizeof(karg))) {
+		return -EFAULT;
+	}
+
+	pid = rwmem_handle_get(karg.handle);
+	if (!pid) {
+		return -EBADF;
+	}
+	task = get_pid_task(pid, PIDTYPE_PID);
+	put_pid(pid);
+	if (!task) {
+		return -ESRCH;
+	}
+
+	memset(&info, 0, sizeof(info));
+	info.pid = task->pid;
+	info.tgid = task->tgid;
+	info.prio = task->prio;
+	info.alive = pid_alive(task) ? 1 : 0;
+
+	rcu_read_lock();
+	parent = rcu_dereference(task->real_parent);
+	info.ppid = parent ? parent->tgid : 0;
+	cred = __task_cred(task);
+	if (cred) {
+		info.uid = from_kuid(&init_user_ns, cred->uid);
+		info.euid = from_kuid(&init_user_ns, cred->euid);
+	}
+	rcu_read_unlock();
+
+	mm = get_task_mm(task);
+	if (mm) {
+		info.has_mm = 1;
+		mmput(mm);
+	}
+	get_task_comm(info.comm, task);
+	put_task_struct(task);
+
+	karg.info = info;
+	if (copy_to_user(&arg->info, &karg.info, sizeof(karg.info))) {
+		return -EFAULT;
+	}
+	return 0;
 }

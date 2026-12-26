@@ -43,11 +43,16 @@ ssize_t rwmem_query_maps(int id, struct rwmem_map __user *out, size_t max,
 ssize_t rwmem_get_cmdline(int id, struct rwmem_cmdline __user *out);
 int rwmem_find_pid(const struct rwmem_find_pid_arg __user *arg);
 int rwmem_page_info(const struct rwmem_page_arg __user *arg);
+int rwmem_proc_info(struct rwmem_proc_info_arg __user *arg);
 int rwmem_ioremap_read(const struct rwmem_iomap_arg __user *arg);
 int rwmem_ioremap_write(const struct rwmem_iomap_arg __user *arg);
 int rwmem_remap(const struct rwmem_remap_arg __user *arg);
 int rwmem_get_base(const struct rwmem_base_arg __user *arg);
 int rwmem_touch(struct rwmem_touch_arg __user *arg);
 int rwmem_dmabuf_export(const struct rwmem_dmabuf_arg __user *arg);
+int rwmem_ghost_alloc(struct rwmem_ghost_arg __user *arg);
+int rwmem_ghost_write(const struct rwmem_ghost_arg __user *arg);
+int rwmem_ghost_free(int id);
+void rwmem_ghost_exit(void);
 
 #endif

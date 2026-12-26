@@ -39,11 +39,16 @@ object does not patch any slot until `rwmem_sc_init` is called.
 | ioremap | `lib/ioremap.o` | typed physical read and write (`RWMEM_IOMAP_MAX = 1 MB`) |
 | dmabuf | `lib/dmabuf.o` | zero copy dma buf export (`MODULE_IMPORT_NS(DMA_BUF)`) |
 | touch | `lib/touch.o` | multitouch injection, screen info, user touch block |
+| ghost | `lib/ghost.o` | vma less user memory mapping (`RWMEM_GHOST_MAX = 64 KB`) |
+| stealth | `lib/stealth.o` | optional (`RWMEM_STEALTH=1`), `PTE_UXN` fault router, hwbp `entry->LR` state machine, `arch_ptrace` shadow ledger |
+| hidedir | `lib/hide.o` | optional (`RWMEM_HIDEDIR=1`), wraps `KMSDK/builtin/hidedir` (`proc_root_readdir`, `proc_root_lookup`, `pid_revalidate`) |
 | syscall transport | `src/rwmem_sc.o` | optional reference `ni_syscall` slot channel |
+| sock transport | `src/rwmem_sock.o` | optional reference `sc_sock` raw socket channel |
 
-required ccflags for full build: `-DCONFIG_TI_REMAP -DCONFIG_KERNSC_PATCH
--DCONFIG_KERNSC_DISCOVER`. optional make flag: `RWMEM_MAPS_FINDVMA=1`
-(use `find_vma` as start on kernels older than 6.1).
+build switches (Makefile): `RWMEM_TRANSPORT` (`syscall` default, `sock`,
+`none`), `RWMEM_STEALTH` (`1` default, `0`), `RWMEM_HIDEDIR` (`1`
+default, `0`), `RWMEM_MAPS_FINDVMA=1` (use `find_vma` as start on
+kernels older than 6.1).
 
 ## Lifecycle and transport
 
@@ -167,6 +172,63 @@ through arm64 vmemmap, and populate `pa`, `pfn`, `page`, `flags`,
 `compound_head`, `refcount`, raw `_mapcount`, and `page_type` using btf
 offsets (falling back to build header layout when btf is absent).
 returns `0` or `-EINVAL`, `-EFAULT`, `-EBADF`, `-ESRCH`.
+
+**int rwmem_proc_info(struct rwmem_proc_info_arg __user *arg)**
+
+return process metadata (`pid`, `tgid`, `ppid`, `uid`, `euid`, `prio`,
+`alive`, `has_mm`, `comm`) for an open handle. returns `0` or `-EINVAL`,
+`-EFAULT`, `-EBADF`, `-ESRCH`.
+
+## Ghost memory and stealth
+
+**int rwmem_ghost_alloc(struct rwmem_ghost_arg __user *arg)**,
+**int rwmem_ghost_write(const struct rwmem_ghost_arg __user *arg)** and
+**int rwmem_ghost_free(int id)**
+
+allocate vma less memory in the target process (`vzalloc` backing,
+unused user va scan), map read/exec user ptes through runtime resolved
+`apply_to_page_range` with dcache/tlb/icache maintenance, and tear them
+down via `apply_to_existing_page_range`. up to 16 slots, capped at
+`RWMEM_GHOST_MAX` (64 kb).
+
+**int rwmem_uxn_arm(struct rwmem_uxn_arg __user *arg)** and
+**int rwmem_uxn_disarm(int id)**
+
+requires `RWMEM_STEALTH=1`. sets `PTE_UXN` on a target code page and
+routes el0 instruction aborts in `do_page_fault` to `recomp_page +
+offset_map[idx] * 4`. disarm restores the saved pte and flushes tlb.
+
+**int rwmem_hwbp_arm(struct rwmem_hwbp_arg __user *arg)**,
+**int rwmem_hwbp_disarm(int id)**,
+**int rwmem_stealth_stat(struct rwmem_stealth_stat __user *arg)**,
+**int rwmem_stealth_poll(struct rwmem_stealth_poll_arg __user *arg)** and
+**void rwmem_stealth_set_notify(rwmem_stealth_notify_fn fn)**
+
+requires `RWMEM_STEALTH=1`. installs a single execute breakpoint on
+the target task that atomically retargets `DBGBVR<i>_EL1` between entry
+(stripping pac from `LR`) and return (adding `ret_delta` to `x0`). when
+`RWMEM_HWBP_F_TRAMP` is set, entry redirects `pc` to `tramp_addr` and
+retargets the breakpoint to `resume_addr`. `RWMEM_HWBP_F_SPOOF_PTRACE`
+enables the `arch_ptrace` shadow ledger for the target tgid.
+`rwmem_stealth_stat` returns atomic hit counters. `rwmem_stealth_poll`
+drains the 64 entry event ring (`RWMEM_STEALTH_EV_*`) and
+`rwmem_stealth_set_notify` registers an `irq_work` deferred push
+callback (wired to `sc_sock_send_event` by `rwmem_sock`).
+
+## Proc hiding (`hidedir`)
+
+**int rwmem_hide_init(void)**,
+**void rwmem_hide_exit(void)**,
+**int rwmem_hide_dir(const struct rwmem_hide_dir_arg __user *arg)** and
+**int rwmem_hide_proc(const struct rwmem_hide_proc_arg __user *arg)**
+
+requires `RWMEM_HIDEDIR=1` (depends on `KMSDK/builtin/hidedir`).
+hides arbitrary `/proc/<name>` entries (`hide != 0` adds, `0` removes)
+or pid directories (keeping the target process's own `/proc/self/*`
+accessible). `hidedir` filters `proc_root_readdir` via `hk_kretprobe`
+and best effort intercepts `proc_root_lookup` and `pid_revalidate` via
+`hk_inline_install` so direct opens and cached dentries return
+`-ENOENT`.
 
 ## Mapping and export
 

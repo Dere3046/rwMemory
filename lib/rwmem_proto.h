@@ -22,6 +22,7 @@
 #define RWMEM_CMD_GET_CMDLINE 0x1102
 #define RWMEM_CMD_FIND_PID    0x1103
 #define RWMEM_CMD_PAGE_INFO   0x1104
+#define RWMEM_CMD_PROC_INFO   0x1105
 
 #define RWMEM_CMD_READ_FORCE  0x1200
 #define RWMEM_CMD_WRITE_FORCE 0x1201
@@ -31,10 +32,33 @@
 #define RWMEM_CMD_GET_BASE    0x1500
 #define RWMEM_CMD_TOUCH       0x1600
 #define RWMEM_CMD_DMABUF      0x1700
-#define RWMEM_CMD_IOMAP_READ  0x1800
-#define RWMEM_CMD_IOMAP_WRITE 0x1801
+#define RWMEM_CMD_IOMAP_READ   0x1800
+#define RWMEM_CMD_IOMAP_WRITE  0x1801
 
-#define RWMEM_IOMAP_MAX (1UL << 20)
+#define RWMEM_CMD_GHOST_ALLOC  0x1900
+#define RWMEM_CMD_GHOST_WRITE  0x1901
+#define RWMEM_CMD_GHOST_FREE   0x1902
+
+#define RWMEM_CMD_UXN_ARM      0x1A00
+#define RWMEM_CMD_UXN_DISARM   0x1A01
+#define RWMEM_CMD_HWBP_ARM     0x1A02
+#define RWMEM_CMD_HWBP_DISARM  0x1A03
+#define RWMEM_CMD_STEALTH_STAT 0x1A04
+#define RWMEM_CMD_STEALTH_POLL 0x1A05
+
+#define RWMEM_CMD_HIDE_DIR     0x1B00
+#define RWMEM_CMD_HIDE_PROC    0x1B01
+
+#define RWMEM_IOMAP_MAX        (1UL << 20)
+#define RWMEM_GHOST_MAX        (16UL << 12)
+#define RWMEM_PAGE_INSNS       1024U
+#define RWMEM_HWBP_F_SPOOF_PTRACE (1U << 0)
+#define RWMEM_HWBP_F_TRAMP        (1U << 1)
+
+#define RWMEM_STEALTH_EV_UXN        1U
+#define RWMEM_STEALTH_EV_HWBP_ENTRY 2U
+#define RWMEM_STEALTH_EV_HWBP_RET   3U
+#define RWMEM_STEALTH_EV_PTRACE     4U
 
 #define RWMEM_TOUCH_DOWN  0
 #define RWMEM_TOUCH_MOVE  1
@@ -148,6 +172,85 @@ enum rwmem_mem_type {
 	RWMEM_MEM_DEVICE_NGNRE,
 	RWMEM_MEM_DEVICE_GRE,
 	RWMEM_MEM_NORMAL_INC_OWB,
+};
+
+struct rwmem_ghost_arg {
+	int handle;
+	int id;
+	unsigned long va;
+	unsigned long buf;
+	size_t size;
+};
+
+struct rwmem_uxn_arg {
+	int handle;
+	int id;
+	unsigned long orig_page;
+	unsigned long recomp_page;
+	unsigned long offset_map_ptr;
+};
+
+struct rwmem_hwbp_arg {
+	int handle;
+	int id;
+	unsigned long target_addr;
+	unsigned long tramp_addr;
+	unsigned long resume_addr;
+	int ret_delta;
+	unsigned int flags;
+};
+
+struct rwmem_stealth_stat {
+	unsigned long long uxn_hits;
+	unsigned long long hwbp_entry_hits;
+	unsigned long long hwbp_ret_hits;
+	unsigned long long ptrace_spoof_hits;
+};
+
+struct rwmem_stealth_event {
+	unsigned long long ts_ns;
+	unsigned long long pc;
+	unsigned long long lr;
+	unsigned long long x0;
+	unsigned int type;
+	unsigned int pid;
+};
+
+struct rwmem_stealth_poll_arg {
+	unsigned long buf;
+	unsigned int max;
+	unsigned int count;
+	unsigned int dropped;
+	unsigned int pad;
+};
+
+struct rwmem_proc_info {
+	int pid;
+	int tgid;
+	int ppid;
+	unsigned int uid;
+	unsigned int euid;
+	int prio;
+	int alive;
+	int has_mm;
+	char comm[16];
+};
+
+struct rwmem_proc_info_arg {
+	int handle;
+	int pad;
+	struct rwmem_proc_info info;
+};
+
+struct rwmem_hide_dir_arg {
+	char name[64];
+	int hide;
+	int pad;
+};
+
+struct rwmem_hide_proc_arg {
+	int pid;
+	int hide;
 };
 
 #endif

@@ -13,6 +13,7 @@
 #include "rwmem_proto.h"
 #include "rwmem.h"
 #include "rwmem_sock.h"
+#include "stealth.h"
 
 #define RWMEM_SC_CMD_HELLO 0x1000
 #define RWMEM_SC_MAGIC     0x53434831
@@ -65,6 +66,13 @@ static const struct sc_sock_consumer_ops rwmem_sock_ops = {
 	.ioctl = rwmem_sock_ioctl,
 };
 
+static void rwmem_sock_stealth_notify(const struct rwmem_stealth_event *ev)
+{
+	if (ev) {
+		sc_sock_send_event(ev, sizeof(*ev));
+	}
+}
+
 int rwmem_sock_init(const char *key)
 {
 	int ret;
@@ -78,11 +86,13 @@ int rwmem_sock_init(const char *key)
 	if (ret) {
 		return ret;
 	}
+	rwmem_stealth_set_notify(rwmem_sock_stealth_notify);
 	pr_info("[rwmem] sock family=%d key=%s\n", sc_sock_family(), g_key);
 	return 0;
 }
 
 void rwmem_sock_exit(void)
 {
+	rwmem_stealth_set_notify(NULL);
 	sc_sock_exit();
 }

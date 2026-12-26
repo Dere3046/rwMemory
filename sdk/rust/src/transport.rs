@@ -7,17 +7,20 @@ use std::ffi::CString;
 
 use crate::error::RwMemError;
 use crate::proto::{
-    RwmemSockReq, DEFAULT_HANDSHAKE_SLOTS, RWMEM_SOCK_IOC_CALL, SC_CMD_HELLO, SC_MAGIC,
-    SC_SOCK_LEVEL, SC_SOCK_OPT_HELLO, SC_SOCK_PROTO,
+    RwmemSockReq, RwmemStealthEvent, DEFAULT_HANDSHAKE_SLOTS, RWMEM_SOCK_IOC_CALL, SC_CMD_HELLO,
+    SC_MAGIC, SC_SOCK_LEVEL, SC_SOCK_OPT_HELLO, SC_SOCK_PROTO,
 };
 
 const SOCK_RAW: i32 = 3;
+const MSG_DONTWAIT: i32 = 0x40;
+const EAGAIN: i32 = 11;
 
 extern "C" {
     fn syscall(num: isize, ...) -> isize;
     fn socket(domain: i32, ty: i32, protocol: i32) -> i32;
     fn getsockopt(fd: i32, level: i32, optname: i32, optval: *mut i32, optlen: *mut u32) -> i32;
     fn ioctl(fd: i32, request: u64, ...) -> i32;
+    fn recv(fd: i32, buf: *mut std::ffi::c_void, len: usize, flags: i32) -> isize;
     fn close(fd: i32) -> i32;
 }
 
@@ -246,6 +249,31 @@ impl SockTransport {
 
     pub fn raw_fd(&self) -> i32 {
         self.fd
+    }
+
+    pub fn recv_event(&self, nonblock: bool) -> Result<Option<RwmemStealthEvent>, RwMemError> {
+        let mut ev = RwmemStealthEvent::default();
+        let flags = if nonblock { MSG_DONTWAIT } else { 0 };
+        // SAFETY: self.fd is open and ev is a valid #[repr(C)] 40-byte struct.
+        let n = unsafe {
+            recv(
+                self.fd,
+                (&mut ev as *mut RwmemStealthEvent).cast(),
+                std::mem::size_of::<RwmemStealthEvent>(),
+                flags,
+            )
+        };
+        if n < 0 {
+            let err = std::io::Error::last_os_error().raw_os_error().unwrap_or(5);
+            if err == EAGAIN {
+                return Ok(None);
+            }
+            return Err(RwMemError::Errno(err));
+        }
+        if usize::try_from(n).ok() != Some(std::mem::size_of::<RwmemStealthEvent>()) {
+            return Err(RwMemError::Errno(5));
+        }
+        Ok(Some(ev))
     }
 }
 

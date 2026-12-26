@@ -42,6 +42,7 @@ static constexpr uint32_t RWMEM_CMD_QUERY_MAPS = 0x1101;
 static constexpr uint32_t RWMEM_CMD_GET_CMDLINE = 0x1102;
 static constexpr uint32_t RWMEM_CMD_FIND_PID = 0x1103;
 static constexpr uint32_t RWMEM_CMD_PAGE_INFO = 0x1104;
+static constexpr uint32_t RWMEM_CMD_PROC_INFO = 0x1105;
 
 static constexpr uint32_t RWMEM_CMD_READ_FORCE = 0x1200;
 static constexpr uint32_t RWMEM_CMD_WRITE_FORCE = 0x1201;
@@ -54,8 +55,30 @@ static constexpr uint32_t RWMEM_CMD_DMABUF = 0x1700;
 static constexpr uint32_t RWMEM_CMD_IOMAP_READ = 0x1800;
 static constexpr uint32_t RWMEM_CMD_IOMAP_WRITE = 0x1801;
 
+static constexpr uint32_t RWMEM_CMD_GHOST_ALLOC = 0x1900;
+static constexpr uint32_t RWMEM_CMD_GHOST_WRITE = 0x1901;
+static constexpr uint32_t RWMEM_CMD_GHOST_FREE = 0x1902;
+
+static constexpr uint32_t RWMEM_CMD_UXN_ARM = 0x1A00;
+static constexpr uint32_t RWMEM_CMD_UXN_DISARM = 0x1A01;
+static constexpr uint32_t RWMEM_CMD_HWBP_ARM = 0x1A02;
+static constexpr uint32_t RWMEM_CMD_HWBP_DISARM = 0x1A03;
+static constexpr uint32_t RWMEM_CMD_STEALTH_STAT = 0x1A04;
+static constexpr uint32_t RWMEM_CMD_STEALTH_POLL = 0x1A05;
+
+static constexpr uint32_t RWMEM_CMD_HIDE_DIR = 0x1B00;
+static constexpr uint32_t RWMEM_CMD_HIDE_PROC = 0x1B01;
+
 static constexpr size_t RWMEM_MAX_TRANSFER = 16UL << 20;
 static constexpr size_t RWMEM_IOMAP_MAX = 1UL << 20;
+static constexpr size_t RWMEM_GHOST_MAX = 16UL << 12;
+static constexpr size_t RWMEM_PAGE_INSNS = 1024;
+static constexpr uint32_t RWMEM_HWBP_F_SPOOF_PTRACE = 1U << 0;
+static constexpr uint32_t RWMEM_HWBP_F_TRAMP = 1U << 1;
+static constexpr uint32_t RWMEM_STEALTH_EV_UXN = 1U;
+static constexpr uint32_t RWMEM_STEALTH_EV_HWBP_ENTRY = 2U;
+static constexpr uint32_t RWMEM_STEALTH_EV_HWBP_RET = 3U;
+static constexpr uint32_t RWMEM_STEALTH_EV_PTRACE = 4U;
 static constexpr size_t RWMEM_MAP_PATH_MAX = 256;
 
 enum class MemType : int {
@@ -195,8 +218,102 @@ struct IomapArg {
 	int type;
 };
 
+struct GhostArg {
+	int handle;
+	int id;
+	unsigned long va;
+	unsigned long buf;
+	size_t size;
+};
+
+struct UxnArg {
+	int handle;
+	int id;
+	unsigned long orig_page;
+	unsigned long recomp_page;
+	unsigned long offset_map_ptr;
+};
+
+struct HwbpArg {
+	int handle;
+	int id;
+	unsigned long target_addr;
+	unsigned long tramp_addr;
+	unsigned long resume_addr;
+	int ret_delta;
+	unsigned int flags;
+};
+
+struct StealthStat {
+	unsigned long long uxn_hits;
+	unsigned long long hwbp_entry_hits;
+	unsigned long long hwbp_ret_hits;
+	unsigned long long ptrace_spoof_hits;
+};
+
+struct StealthEvent {
+	unsigned long long ts_ns;
+	unsigned long long pc;
+	unsigned long long lr;
+	unsigned long long x0;
+	unsigned int type;
+	unsigned int pid;
+};
+
+struct StealthPollArg {
+	unsigned long buf;
+	unsigned int max;
+	unsigned int count;
+	unsigned int dropped;
+	unsigned int pad;
+};
+
+struct ProcInfo {
+	int pid;
+	int tgid;
+	int ppid;
+	unsigned int uid;
+	unsigned int euid;
+	int prio;
+	int alive;
+	int has_mm;
+	char comm[16];
+
+	std::string comm_str() const
+	{
+		return std::string(comm, strnlen(comm, sizeof(comm)));
+	}
+};
+
+struct ProcInfoArg {
+	int handle;
+	int pad;
+	ProcInfo info;
+};
+
+struct HideDirArg {
+	char name[64];
+	int hide;
+	int pad;
+};
+
+struct HideProcArg {
+	int pid;
+	int hide;
+};
+
 static_assert(sizeof(MapEntry) == 280, "MapEntry ABI mismatch");
 static_assert(sizeof(FindPidArg) == 72, "FindPidArg ABI mismatch");
+static_assert(sizeof(GhostArg) == 32, "GhostArg ABI mismatch");
+static_assert(sizeof(UxnArg) == 32, "UxnArg ABI mismatch");
+static_assert(sizeof(HwbpArg) == 40, "HwbpArg ABI mismatch");
+static_assert(sizeof(StealthStat) == 32, "StealthStat ABI mismatch");
+static_assert(sizeof(StealthEvent) == 40, "StealthEvent ABI mismatch");
+static_assert(sizeof(StealthPollArg) == 24, "StealthPollArg ABI mismatch");
+static_assert(sizeof(ProcInfo) == 48, "ProcInfo ABI mismatch");
+static_assert(sizeof(ProcInfoArg) == 56, "ProcInfoArg ABI mismatch");
+static_assert(sizeof(HideDirArg) == 72, "HideDirArg ABI mismatch");
+static_assert(sizeof(HideProcArg) == 8, "HideProcArg ABI mismatch");
 
 struct Status {
 	int err = 0;
@@ -380,6 +497,23 @@ public:
 
 	int family() const { return family_; }
 	int raw_fd() const { return fd_; }
+
+	Result<bool> recv_event(StealthEvent &out, bool nonblock = true) const
+	{
+		ssize_t n;
+
+		n = ::recv(fd_, &out, sizeof(out), nonblock ? MSG_DONTWAIT : 0);
+		if (n < 0) {
+			if (errno == EAGAIN || errno == EWOULDBLOCK) {
+				return Result<bool>::success(false);
+			}
+			return Result<bool>::failure(-errno);
+		}
+		if (static_cast<size_t>(n) != sizeof(out)) {
+			return Result<bool>::failure(-EIO);
+		}
+		return Result<bool>::success(true);
+	}
 
 	long raw_call(uint32_t cmd, uintptr_t a0, uintptr_t a1,
 		      uintptr_t a2, uintptr_t a3) const override
@@ -606,6 +740,31 @@ public:
 		return read_cstring(cl.arg_start, len);
 	}
 
+	Result<ProcInfo> info() const
+	{
+		if (!valid()) {
+			return Result<ProcInfo>::failure(-EBADF);
+		}
+		ProcInfoArg arg{};
+		arg.handle = handle_;
+		long ret = transport_->raw_call(RWMEM_CMD_PROC_INFO,
+					       reinterpret_cast<uintptr_t>(&arg),
+					       0, 0, 0);
+		if (ret < 0) {
+			return Result<ProcInfo>::failure(static_cast<int>(ret));
+		}
+		return Result<ProcInfo>::success(arg.info);
+	}
+
+	Result<bool> is_alive() const
+	{
+		auto r = info();
+		if (!r) {
+			return Result<bool>::failure(r.err);
+		}
+		return Result<bool>::success(r.value.alive != 0);
+	}
+
 	Result<PageInfo> page_info(uintptr_t vaddr) const
 	{
 		if (!valid()) {
@@ -670,6 +829,221 @@ public:
 	{
 		return iomap_call(RWMEM_CMD_IOMAP_WRITE, vaddr,
 				  const_cast<void *>(buf), len, mem_type);
+	}
+
+	class GhostMem {
+	public:
+		GhostMem() = default;
+		GhostMem(const Transport *t, int id, uintptr_t va, size_t size)
+			: transport_(t), id_(id), va_(va), size_(size)
+		{
+		}
+		GhostMem(const GhostMem &) = delete;
+		GhostMem &operator=(const GhostMem &) = delete;
+		GhostMem(GhostMem &&other) noexcept
+			: transport_(other.transport_), id_(other.id_),
+			  va_(other.va_), size_(other.size_)
+		{
+			other.transport_ = nullptr;
+			other.id_ = -1;
+			other.va_ = 0;
+			other.size_ = 0;
+		}
+		~GhostMem() { free(); }
+
+		int id() const { return id_; }
+		uintptr_t va() const { return va_; }
+		size_t size() const { return size_; }
+
+		Status write(const void *data, size_t len) const
+		{
+			if (!transport_ || id_ < 0 || !data || !len || len > size_) {
+				return Status{-EINVAL};
+			}
+			GhostArg arg{};
+			arg.id = id_;
+			arg.va = va_;
+			arg.buf = reinterpret_cast<unsigned long>(data);
+			arg.size = len;
+			long ret = transport_->raw_call(RWMEM_CMD_GHOST_WRITE,
+						       reinterpret_cast<uintptr_t>(&arg),
+						       0, 0, 0);
+			return Status{ret < 0 ? static_cast<int>(ret) : 0};
+		}
+
+		Status free()
+		{
+			if (!transport_ || id_ < 0) {
+				return Status{0};
+			}
+			long ret = transport_->raw_call(RWMEM_CMD_GHOST_FREE,
+						       static_cast<uintptr_t>(id_),
+						       0, 0, 0);
+			transport_ = nullptr;
+			id_ = -1;
+			va_ = 0;
+			size_ = 0;
+			return Status{ret < 0 ? static_cast<int>(ret) : 0};
+		}
+
+	private:
+		const Transport *transport_ = nullptr;
+		int id_ = -1;
+		uintptr_t va_ = 0;
+		size_t size_ = 0;
+	};
+
+	class UxnRule {
+	public:
+		UxnRule() = default;
+		UxnRule(const Transport *t, int id) : transport_(t), id_(id) {}
+		UxnRule(const UxnRule &) = delete;
+		UxnRule &operator=(const UxnRule &) = delete;
+		UxnRule(UxnRule &&other) noexcept
+			: transport_(other.transport_), id_(other.id_)
+		{
+			other.transport_ = nullptr;
+			other.id_ = -1;
+		}
+		~UxnRule() { disarm(); }
+
+		int id() const { return id_; }
+
+		Status disarm()
+		{
+			if (!transport_ || id_ < 0) {
+				return Status{0};
+			}
+			long ret = transport_->raw_call(RWMEM_CMD_UXN_DISARM,
+						       static_cast<uintptr_t>(id_),
+						       0, 0, 0);
+			transport_ = nullptr;
+			id_ = -1;
+			return Status{ret < 0 ? static_cast<int>(ret) : 0};
+		}
+
+	private:
+		const Transport *transport_ = nullptr;
+		int id_ = -1;
+	};
+
+	class HwbpRule {
+	public:
+		HwbpRule() = default;
+		HwbpRule(const Transport *t, int id) : transport_(t), id_(id) {}
+		HwbpRule(const HwbpRule &) = delete;
+		HwbpRule &operator=(const HwbpRule &) = delete;
+		HwbpRule(HwbpRule &&other) noexcept
+			: transport_(other.transport_), id_(other.id_)
+		{
+			other.transport_ = nullptr;
+			other.id_ = -1;
+		}
+		~HwbpRule() { disarm(); }
+
+		int id() const { return id_; }
+
+		Status disarm()
+		{
+			if (!transport_ || id_ < 0) {
+				return Status{0};
+			}
+			long ret = transport_->raw_call(RWMEM_CMD_HWBP_DISARM,
+						       static_cast<uintptr_t>(id_),
+						       0, 0, 0);
+			transport_ = nullptr;
+			id_ = -1;
+			return Status{ret < 0 ? static_cast<int>(ret) : 0};
+		}
+
+	private:
+		const Transport *transport_ = nullptr;
+		int id_ = -1;
+	};
+
+	Result<GhostMem> ghost_alloc(size_t size) const
+	{
+		if (!valid() || !size || size > RWMEM_GHOST_MAX) {
+			return Result<GhostMem>::failure(-EINVAL);
+		}
+		GhostArg arg{};
+		arg.handle = handle_;
+		arg.id = -1;
+		arg.size = size;
+		long ret = transport_->raw_call(RWMEM_CMD_GHOST_ALLOC,
+					       reinterpret_cast<uintptr_t>(&arg),
+					       0, 0, 0);
+		if (ret < 0) {
+			return Result<GhostMem>::failure(static_cast<int>(ret));
+		}
+		return Result<GhostMem>::success(
+			GhostMem(transport_, arg.id, arg.va, arg.size));
+	}
+
+	Result<UxnRule> uxn_arm(uintptr_t orig_page, uintptr_t recomp_page,
+				const uint32_t offset_map[RWMEM_PAGE_INSNS]) const
+	{
+		if (!valid() || !orig_page || !recomp_page || !offset_map) {
+			return Result<UxnRule>::failure(-EINVAL);
+		}
+		UxnArg arg{};
+		arg.handle = handle_;
+		arg.id = -1;
+		arg.orig_page = orig_page;
+		arg.recomp_page = recomp_page;
+		arg.offset_map_ptr = reinterpret_cast<unsigned long>(offset_map);
+		long ret = transport_->raw_call(RWMEM_CMD_UXN_ARM,
+					       reinterpret_cast<uintptr_t>(&arg),
+					       0, 0, 0);
+		if (ret < 0) {
+			return Result<UxnRule>::failure(static_cast<int>(ret));
+		}
+		return Result<UxnRule>::success(UxnRule(transport_, arg.id));
+	}
+
+	Result<HwbpRule> hwbp_arm(uintptr_t target_addr, int ret_delta,
+				  uint32_t flags = RWMEM_HWBP_F_SPOOF_PTRACE) const
+	{
+		if (!valid() || !target_addr) {
+			return Result<HwbpRule>::failure(-EINVAL);
+		}
+		HwbpArg arg{};
+		arg.handle = handle_;
+		arg.id = -1;
+		arg.target_addr = target_addr;
+		arg.ret_delta = ret_delta;
+		arg.flags = flags;
+		long ret = transport_->raw_call(RWMEM_CMD_HWBP_ARM,
+					       reinterpret_cast<uintptr_t>(&arg),
+					       0, 0, 0);
+		if (ret < 0) {
+			return Result<HwbpRule>::failure(static_cast<int>(ret));
+		}
+		return Result<HwbpRule>::success(HwbpRule(transport_, arg.id));
+	}
+
+	Result<HwbpRule> hwbp_arm_tramp(uintptr_t target_addr,
+					uintptr_t tramp_addr,
+					uintptr_t resume_addr,
+					uint32_t flags = RWMEM_HWBP_F_SPOOF_PTRACE) const
+	{
+		if (!valid() || !target_addr || !tramp_addr || !resume_addr) {
+			return Result<HwbpRule>::failure(-EINVAL);
+		}
+		HwbpArg arg{};
+		arg.handle = handle_;
+		arg.id = -1;
+		arg.target_addr = target_addr;
+		arg.tramp_addr = tramp_addr;
+		arg.resume_addr = resume_addr;
+		arg.flags = flags | RWMEM_HWBP_F_TRAMP;
+		long ret = transport_->raw_call(RWMEM_CMD_HWBP_ARM,
+					       reinterpret_cast<uintptr_t>(&arg),
+					       0, 0, 0);
+		if (ret < 0) {
+			return Result<HwbpRule>::failure(static_cast<int>(ret));
+		}
+		return Result<HwbpRule>::success(HwbpRule(transport_, arg.id));
 	}
 
 	Result<uintptr_t> read_chain(uintptr_t base,
@@ -1050,6 +1424,116 @@ public:
 			return Result<TouchBlockGuard>::failure(st.err);
 		}
 		return Result<TouchBlockGuard>::success(TouchBlockGuard(this));
+	}
+
+	Result<StealthStat> stealth_stat() const
+	{
+		if (!transport_) {
+			return Result<StealthStat>::failure(-EINVAL);
+		}
+		StealthStat st{};
+		long ret = transport_->raw_call(RWMEM_CMD_STEALTH_STAT,
+					       reinterpret_cast<uintptr_t>(&st),
+					       0, 0, 0);
+		if (ret < 0) {
+			return Result<StealthStat>::failure(static_cast<int>(ret));
+		}
+		return Result<StealthStat>::success(st);
+	}
+
+	Result<std::vector<StealthEvent>> stealth_poll(uint32_t max = 64,
+						       uint32_t *dropped_out = nullptr) const
+	{
+		if (!transport_ || max == 0) {
+			return Result<std::vector<StealthEvent>>::failure(-EINVAL);
+		}
+		std::vector<StealthEvent> events(max);
+		StealthPollArg arg{};
+		arg.buf = reinterpret_cast<unsigned long>(events.data());
+		arg.max = max;
+		long ret = transport_->raw_call(RWMEM_CMD_STEALTH_POLL,
+					       reinterpret_cast<uintptr_t>(&arg),
+					       0, 0, 0);
+		if (ret < 0) {
+			return Result<std::vector<StealthEvent>>::failure(static_cast<int>(ret));
+		}
+		events.resize(arg.count);
+		if (dropped_out) {
+			*dropped_out = arg.dropped;
+		}
+		return Result<std::vector<StealthEvent>>::success(std::move(events));
+	}
+
+	Status hide_dir(std::string_view name, bool hide) const
+	{
+		if (!transport_ || name.empty() || name.size() >= 64) {
+			return Status{-EINVAL};
+		}
+		HideDirArg arg{};
+		std::memcpy(arg.name, name.data(), name.size());
+		arg.hide = hide ? 1 : 0;
+		long ret = transport_->raw_call(RWMEM_CMD_HIDE_DIR,
+					       reinterpret_cast<uintptr_t>(&arg),
+					       0, 0, 0);
+		return Status{ret < 0 ? static_cast<int>(ret) : 0};
+	}
+
+	Status hide_proc(pid_t pid, bool hide) const
+	{
+		if (!transport_ || pid <= 0) {
+			return Status{-EINVAL};
+		}
+		HideProcArg arg{};
+		arg.pid = pid;
+		arg.hide = hide ? 1 : 0;
+		long ret = transport_->raw_call(RWMEM_CMD_HIDE_PROC,
+					       reinterpret_cast<uintptr_t>(&arg),
+					       0, 0, 0);
+		return Status{ret < 0 ? static_cast<int>(ret) : 0};
+	}
+
+	class HideProcGuard {
+	public:
+		HideProcGuard() = default;
+		HideProcGuard(const Client *client, pid_t pid)
+			: client_(client), pid_(pid),
+			  active_(client != nullptr && pid > 0)
+		{
+		}
+		HideProcGuard(const HideProcGuard &) = delete;
+		HideProcGuard &operator=(const HideProcGuard &) = delete;
+		HideProcGuard(HideProcGuard &&other) noexcept
+			: client_(other.client_), pid_(other.pid_),
+			  active_(other.active_)
+		{
+			other.client_ = nullptr;
+			other.pid_ = -1;
+			other.active_ = false;
+		}
+		~HideProcGuard() { release(); }
+
+		Status release()
+		{
+			if (!active_ || !client_) {
+				return Status{0};
+			}
+			active_ = false;
+			return client_->hide_proc(pid_, false);
+		}
+
+	private:
+		const Client *client_ = nullptr;
+		pid_t pid_ = -1;
+		bool active_ = false;
+	};
+
+	Result<HideProcGuard> hide_proc_guard(pid_t pid) const
+	{
+		Status st = hide_proc(pid, true);
+		if (!st) {
+			return Result<HideProcGuard>::failure(st.err);
+		}
+		return Result<HideProcGuard>::success(HideProcGuard(this, pid));
 	}
 
 private:

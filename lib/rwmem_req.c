@@ -6,7 +6,9 @@
 #include <linux/types.h>
 #include <linux/uaccess.h>
 
+#include "hide.h"
 #include "rwmem.h"
+#include "stealth.h"
 
 long rwmem_dispatch(unsigned int cmd, unsigned long a0, unsigned long a1,
 		    unsigned long a2, unsigned long a3)
@@ -41,6 +43,8 @@ long rwmem_dispatch(unsigned int cmd, unsigned long a0, unsigned long a1,
 		return rwmem_find_pid((struct rwmem_find_pid_arg __user *)a0);
 	case RWMEM_CMD_PAGE_INFO:
 		return rwmem_page_info((struct rwmem_page_arg __user *)a0);
+	case RWMEM_CMD_PROC_INFO:
+		return rwmem_proc_info((struct rwmem_proc_info_arg __user *)a0);
 	case RWMEM_CMD_VECTOR:
 		return rwmem_vector((int)a0, (struct rwmem_iovec __user *)a1,
 				    (size_t)a2, (int)a3);
@@ -56,6 +60,28 @@ long rwmem_dispatch(unsigned int cmd, unsigned long a0, unsigned long a1,
 		return rwmem_ioremap_read((struct rwmem_iomap_arg __user *)a0);
 	case RWMEM_CMD_IOMAP_WRITE:
 		return rwmem_ioremap_write((struct rwmem_iomap_arg __user *)a0);
+	case RWMEM_CMD_GHOST_ALLOC:
+		return rwmem_ghost_alloc((struct rwmem_ghost_arg __user *)a0);
+	case RWMEM_CMD_GHOST_WRITE:
+		return rwmem_ghost_write((const struct rwmem_ghost_arg __user *)a0);
+	case RWMEM_CMD_GHOST_FREE:
+		return rwmem_ghost_free((int)a0);
+	case RWMEM_CMD_UXN_ARM:
+		return rwmem_uxn_arm((struct rwmem_uxn_arg __user *)a0);
+	case RWMEM_CMD_UXN_DISARM:
+		return rwmem_uxn_disarm((int)a0);
+	case RWMEM_CMD_HWBP_ARM:
+		return rwmem_hwbp_arm((struct rwmem_hwbp_arg __user *)a0);
+	case RWMEM_CMD_HWBP_DISARM:
+		return rwmem_hwbp_disarm((int)a0);
+	case RWMEM_CMD_STEALTH_STAT:
+		return rwmem_stealth_stat((struct rwmem_stealth_stat __user *)a0);
+	case RWMEM_CMD_STEALTH_POLL:
+		return rwmem_stealth_poll((struct rwmem_stealth_poll_arg __user *)a0);
+	case RWMEM_CMD_HIDE_DIR:
+		return rwmem_hide_dir((const struct rwmem_hide_dir_arg __user *)a0);
+	case RWMEM_CMD_HIDE_PROC:
+		return rwmem_hide_proc((const struct rwmem_hide_proc_arg __user *)a0);
 	default:
 		return -ENOSYS;
 	}

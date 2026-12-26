@@ -56,13 +56,16 @@ client.touch_block(false)?;
 - `Client`: `new`, `connect`, `connect_with`, `connect_sock`,
   `connect_sock_with`, `transport`, `open`, `pid_list`, `find_pid`,
   `find_all_pids`, `touch`, `touch_info`, `touch_block`,
-  `touch_block_guard`, `tap`, `swipe`, `iomap_read_pa`, `iomap_write_pa`
+  `touch_block_guard`, `tap`, `swipe`, `iomap_read_pa`, `iomap_write_pa`,
+  `stealth_stat`, `stealth_poll`, `hide_dir`, `hide_proc`, `hide_proc_guard`
 - `Process<'a, T>` (`Drop` sends `CLOSE`; `close(self)` returns errors):
-  `handle`, `read_bytes`, `write_bytes`, `read_force`, `write_force`,
-  `read<V>`, `write<V>`, `vector_read`, `vector_write`, `query_maps`,
-  `find_module_base`, `cmdline`, `page_info`, `remap`, `dmabuf_export`
-  (`OwnedFd`), `iomap_read`, `iomap_write`, `read_chain`,
-  `read_cstring`, `scan_pattern`
+  `handle`, `info`, `is_alive`, `read_bytes`, `write_bytes`, `read_force`,
+  `write_force`, `read<V>`, `write<V>`, `vector_read`, `vector_write`,
+  `query_maps`, `find_module_base`, `cmdline`, `page_info`, `remap`,
+  `dmabuf_export` (`OwnedFd`), `iomap_read`, `iomap_write`,
+  `ghost_alloc` (`GhostMem`), `uxn_arm` (`UxnRule`), `hwbp_arm` /
+  `hwbp_arm_tramp` (`HwbpRule`), `read_chain`, `read_cstring`,
+  `scan_pattern`
 - errors: `RwMemError` (`Errno(i32)`, `HandshakeFailed`, `InvalidArg`,
   `NotFound`, `PartialTransfer`)
 
@@ -115,6 +118,7 @@ syscall register layout: `regs[0] = key`, `regs[1] = cmd`,
 | `GET_CMDLINE` | `0x1102` | `a0 = handle, a1 = CmdlineRange*` |
 | `FIND_PID` | `0x1103` | `a0 = FindPidArg*` |
 | `PAGE_INFO` | `0x1104` | `a0 = PageArg*` |
+| `PROC_INFO` | `0x1105` | `a0 = ProcInfoArg*` |
 | `READ_FORCE` / `WRITE_FORCE` | `0x1200` / `0x1201` | same layout as `READ` / `WRITE` |
 | `VECTOR` | `0x1202` | `a0 = handle, a1 = Iovec*, a2 = count, a3 = mode` |
 | `REMAP` | `0x1400` | `a0 = RemapArg*` |
@@ -122,6 +126,13 @@ syscall register layout: `regs[0] = key`, `regs[1] = cmd`,
 | `TOUCH` | `0x1600` | `a0 = TouchArg*` (`0 down, 1 move, 2 up, 3 info, 4 block`) |
 | `DMABUF` | `0x1700` | `a0 = DmabufArg*` |
 | `IOMAP_READ` / `IOMAP_WRITE` | `0x1800` / `0x1801` | `a0 = IomapArg*` (`MemType` `0..7`) |
+| `GHOST_ALLOC` / `GHOST_WRITE` / `GHOST_FREE` | `0x1900` / `0x1901` / `0x1902` | `a0 = GhostArg*` (or `id` for `FREE`) |
+| `UXN_ARM` / `UXN_DISARM` | `0x1A00` / `0x1A01` | `a0 = UxnArg*` (or `id` for `DISARM`) |
+| `HWBP_ARM` / `HWBP_DISARM` | `0x1A02` / `0x1A03` | `a0 = HwbpArg*` (or `id` for `DISARM`) |
+| `STEALTH_STAT` | `0x1A04` | `a0 = StealthStat*` |
+| `STEALTH_POLL` | `0x1A05` | `a0 = StealthPollArg*` (drains `StealthEvent` ring; `SockTransport::recv_event` receives `irq_work` push) |
+| `HIDE_DIR` | `0x1B00` | `a0 = HideDirArg*` |
+| `HIDE_PROC` | `0x1B01` | `a0 = HideProcArg*` |
 
 `MemType` values: `0 Normal`, `1 NormalTagged`, `2 NormalNc`,
 `3 NormalWt`, `4 DeviceNgnrne`, `5 DeviceNgnre`, `6 DeviceGre`,
